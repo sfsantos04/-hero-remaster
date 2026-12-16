@@ -177,27 +177,40 @@ static void blit(Renderer *r, uint8_t *out, int id, int dx, int dy, int dw, int 
     }
 }
 
+static int glyph_ref_h(Renderer *r) {
+    int id = r->glyph['H'];
+    if (id < 0) id = r->glyph['0'];
+    if (id < 0) return 70;
+    int h = r->bmp[id].h;
+    return h > 0 ? h : 70;
+}
+
 static int text_width(Renderer *r, const char *s, int hpx) {
+    int refh = glyph_ref_h(r);
     int w = 0;
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
+        if (c == ' ') { w += hpx * 30 / 100; continue; }
         int id = c < 128 ? r->glyph[c] : -1;
-        if (c == ' ') { w += hpx * 35 / 100; continue; }
         if (id < 0) { w += hpx / 2; continue; }
-        w += r->bmp[id].w * hpx / r->bmp[id].h + hpx * 8 / 100;
+        w += r->bmp[id].w * hpx / refh + hpx * 8 / 100;
     }
     return w;
 }
 
 static void draw_text(Renderer *r, uint8_t *out, const char *s, int x, int y, int hpx, int cr, int cg, int cb, int right_align, int alpha) {
+    int refh = glyph_ref_h(r);
     if (right_align) x -= text_width(r, s, hpx);
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
-        if (c == ' ') { x += hpx * 35 / 100; continue; }
+        if (c == ' ') { x += hpx * 30 / 100; continue; }
         int id = c < 128 ? r->glyph[c] : -1;
         if (id < 0) { x += hpx / 2; continue; }
-        int gw = r->bmp[id].w * hpx / r->bmp[id].h;
-        blit(r, out, id, x, y, gw, hpx, 0, cr, cg, cb, alpha, 0);
+        int gw = r->bmp[id].w * hpx / refh;
+        int gh = r->bmp[id].h * hpx / refh;
+        if (gw < 1) gw = 1;
+        if (gh < 1) gh = 1;
+        blit(r, out, id, x, y + (hpx - gh), gw, gh, 0, cr, cg, cb, alpha, 0);
         x += gw + hpx * 8 / 100;
     }
 }
@@ -216,9 +229,8 @@ static void draw_glow(Renderer *r, uint8_t *out, int cx, int cy, int rad, int cr
             int dx = x - cx;
             int d2 = dx * dx + dy * dy;
             if (d2 > rad * rad) continue;
-            long long f = (long long)rad * rad - d2;
-            int i = (int)((f * f) / ((long long)rad * rad) / 8);   /* queda suave */
-            i = i * strength / 255;
+            double t = (double)((long long)rad * rad - d2) / ((double)rad * (double)rad);
+            int i = (int)(strength * t * t);   /* 0..strength, queda suave */
             add_px(out, W, H, x, y, i * cr / 255, i * cg / 255, i * cb / 255);
         }
     }
@@ -516,7 +528,7 @@ void renderer_frame(Renderer *r, const Hero *h, uint8_t *out) {
     /* topo: score e nivel */
     unsigned sc = ((unsigned)h->ram[0xB7 & 0x7F] << 16) | ((unsigned)h->ram[0xB8 & 0x7F] << 8) | h->ram[0xB9 & 0x7F];
     char buf[16];
-    for (int i = 5; i >= 0; i--) { buf[i] = (char)('0' + (sc & 0xF)); sc >>= 4; }
+    for (int i = 5; i >= 0; i--) { unsigned dg = sc & 0xF; if (dg > 9) dg = 0; buf[i] = (char)('0' + dg); sc >>= 4; }
     buf[6] = 0;
     int t = (int)(hash2(1, 2) & 1);
     (void)t;
@@ -529,8 +541,13 @@ void renderer_frame(Renderer *r, const Hero *h, uint8_t *out) {
 
     /* atract: titulo moderno */
     if (h->ram[0xAD & 0x7F] != 0) {
-        draw_glow(r, out, W / 2, fy + fh / 2, (int)(fh * 0.42), 60, 46, 26, 110);
-        draw_text(r, out, "H.E.R.O.", W / 2, fy + fh / 2 - 140, 150, 255, 220, 120, 1, 255);
-        draw_text(r, out, "MOVE TO START", W / 2, fy + fh / 2 + 40, 46, 235, 230, 215, 1, 255);
+        draw_glow(r, out, W / 2, fy + fh / 2, (int)(fh * 0.34), 70, 52, 30, 90);
+        int th = 150;
+        int tw = text_width(r, "H.E.R.O.", th);
+        if (tw > W * 86 / 100) th = th * (W * 86 / 100) / tw;
+        tw = text_width(r, "H.E.R.O.", th);
+        draw_text(r, out, "H.E.R.O.", W / 2 + tw / 2, fy + fh / 2 - th, th, 255, 220, 120, 1, 255);
+        int mw = text_width(r, "MOVE TO START", 44);
+        draw_text(r, out, "MOVE TO START", W / 2 + mw / 2, fy + fh / 2 + 30, 44, 235, 230, 215, 1, 255);
     }
 }

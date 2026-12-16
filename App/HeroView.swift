@@ -28,6 +28,8 @@ final class HeroView: UIView {
     private var frames = 0
     private var romLoaded = false
     private var joy = CGPoint.zero
+    private var joyOrigin: CGPoint?
+    private var kick = 0
     private var fireHeld = false
     private var joyTouch: UITouch?
     private var fireTouch: UITouch?
@@ -122,10 +124,15 @@ final class HeroView: UIView {
         guard romLoaded, let a = app else { return }
         var swchb = 0x3F, swcha = 0xFF, inpt4 = 0x80
         if userTouched {
-            if joy.x > 0.35 { swcha &= ~0x80 }
-            if joy.x < -0.35 { swcha &= ~0x40 }
-            if joy.y > 0.35 { swcha &= ~0x20 }
-            if joy.y < -0.35 { swcha &= ~0x10 }
+            if kick > 0 {
+                kick -= 1
+                swcha &= ~0x10          // segura "cima" para sair do attract e entrar no jogo
+            } else {
+                if joy.x > 0.35 { swcha &= ~0x80 }
+                if joy.x < -0.35 { swcha &= ~0x40 }
+                if joy.y > 0.35 { swcha &= ~0x20 }
+                if joy.y < -0.35 { swcha &= ~0x10 }
+            }
             if fireHeld { inpt4 = 0x00 }
         } else {
             // piloto automatico ate o primeiro toque (captura no simulador)
@@ -166,6 +173,8 @@ final class HeroView: UIView {
             if p.x < bounds.width * 0.55 && joyTouch == nil {
                 joyTouch = t
                 joy = .zero
+                joyOrigin = p
+                if kick == 0 { kick = 130 }
             } else if fireTouch == nil {
                 fireTouch = t
                 fireHeld = true
@@ -176,8 +185,9 @@ final class HeroView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches where t === joyTouch {
             let p = t.location(in: self)
-            let cx = bounds.width * 0.28, cy = bounds.height * 0.60, r = bounds.width * 0.16
-            joy = CGPoint(x: max(-1, min(1, (p.x - cx) / r)), y: max(-1, min(1, (p.y - cy) / r)))
+            let o = joyOrigin ?? p
+            let r = bounds.width * 0.09
+            joy = CGPoint(x: max(-1, min(1, (p.x - o.x) / r)), y: max(-1, min(1, (p.y - o.y) / r)))
         }
     }
 
@@ -186,7 +196,7 @@ final class HeroView: UIView {
 
     private func finish(_ touches: Set<UITouch>) {
         for t in touches {
-            if t === joyTouch { joyTouch = nil; joy = .zero }
+            if t === joyTouch { joyTouch = nil; joy = .zero; joyOrigin = nil }
             if t === fireTouch { fireTouch = nil; fireHeld = false }
         }
     }
