@@ -59,13 +59,22 @@ final class HeroView: UIView {
             assetBufs.append(buf)
             _ = heroapp_bind_art(a, Int32(i), buf.assumingMemoryBound(to: UInt8.self))
         }
-        var romURL = Bundle.main.url(forResource: "hero", withExtension: "a26")
-        if romURL == nil {
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            romURL = docs.appendingPathComponent("hero.a26")
+        var rom: Data? = nil
+        if let u = Bundle.main.url(forResource: "hero", withExtension: "a26"),
+           let d = try? Data(contentsOf: u), d.count == 8192 {
+            rom = d
         }
-        guard let u = romURL, let rom = try? Data(contentsOf: u), rom.count == 8192 else {
-            label.text = "Coloque o ROM H.E.R.O. (hero.a26, 8192 bytes) na pasta do app (Arquivos > HERO) e reabra."
+        if rom == nil {
+            let fm = FileManager.default
+            let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            if let items = try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) {
+                for u in items where u.pathExtension.lowercased() == "a26" {
+                    if let d = try? Data(contentsOf: u), d.count == 8192 { rom = d; break }
+                }
+            }
+        }
+        guard let rom = rom else {
+            label.text = "Coloque o ROM H.E.R.O. (.a26, 8192 bytes, qualquer nome) na pasta do app (Arquivos > HERO) e reabra."
             return
         }
         rom.withUnsafeBytes { raw in
