@@ -47,6 +47,19 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: HERO ROM
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - br.sfsantos.heroremaster.a26
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: br.sfsantos.heroremaster.a26
+            UTTypeDescription: Atari 2600 ROM
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - a26
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
 

@@ -9,6 +9,7 @@ struct HeroApp: App {
                 .background(Color.black)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
+                .onOpenURL { url in HeroROM.shared.open(url) }
         }
     }
 }

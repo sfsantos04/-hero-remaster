@@ -2,6 +2,22 @@ import UIKit
 import SwiftUI
 import QuartzCore
 
+/// Recebe o ROM aberto pelo botao "Abrir" do Arquivos (onOpenURL): copia para
+/// Documents/hero.a26 e avisa a view para reiniciar o motor.
+final class HeroROM {
+    static let shared = HeroROM()
+    var onLoad: (() -> Void)?
+    func open(_ url: URL) {
+        let sc = url.startAccessingSecurityScopedResource()
+        defer { if sc { url.stopAccessingSecurityScopedResource() } }
+        guard let d = try? Data(contentsOf: url), d.count == 8192 else { return }
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dst = docs.appendingPathComponent("hero.a26")
+        try? d.write(to: dst, options: .atomic)
+        DispatchQueue.main.async { self.onLoad?() }
+    }
+}
+
 /// Desenha o frame moderno gerado pelo renderer C (RGBA 1080x1920) e alimenta
 /// o nucleo (joystick/toque). O jogo roda o cartucho original (H.E.R.O.).
 final class HeroView: UIView {
@@ -41,6 +57,10 @@ final class HeroView: UIView {
     }
 
     private func boot() {
+        link?.invalidate()
+        link = nil
+        romLoaded = false
+        HeroROM.shared.onLoad = { [weak self] in self?.boot() }
         guard let a = heroapp_create(Int32(W), Int32(H)) else {
             label.text = "Falha ao criar o motor."
             return
