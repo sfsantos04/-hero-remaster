@@ -64,17 +64,25 @@ final class HeroView: UIView {
            let d = try? Data(contentsOf: u), d.count == 8192 {
             rom = d
         }
+        var seen: [String] = []
         if rom == nil {
             let fm = FileManager.default
             let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
             if let items = try? fm.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) {
-                for u in items where u.pathExtension.lowercased() == "a26" {
-                    if let d = try? Data(contentsOf: u), d.count == 8192 { rom = d; break }
+                for u in items {
+                    var sz = 0
+                    if let d = try? Data(contentsOf: u) { sz = d.count }
+                    seen.append("\(u.lastPathComponent) (\(sz) bytes)")
+                    if u.pathExtension.lowercased() == "a26", let d = try? Data(contentsOf: u), d.count == 8192 {
+                        rom = d
+                    }
                 }
             }
         }
         guard let rom = rom else {
-            label.text = "Coloque o ROM H.E.R.O. (.a26, 8192 bytes, qualquer nome) na pasta do app (Arquivos > HERO) e reabra."
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            label.text = "ROM nao encontrado (.a26 com 8192 bytes).\nPasta: \(docs.path)\nArquivos vistos: \(seen.isEmpty ? "nenhum" : seen.joined(separator: ", "))"
+            label.font = .systemFont(ofSize: 11)
             return
         }
         rom.withUnsafeBytes { raw in
