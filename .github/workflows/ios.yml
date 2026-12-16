@@ -1,0 +1,146 @@
+name: ios
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  core:
+    name: nucleo C (testes no Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ROM do cartucho (segredo HERO_ROM_B64)
+        env:
+          HERO_ROM_B64: ${{ secrets.HERO_ROM_B64 }}
+        run: |
+          mkdir -p ref/full
+          if [ -n "$HERO_ROM_B64" ]; then
+            echo "$HERO_ROM_B64" | base64 -d > ref/full/hero.a26
+            ls -la ref/full/hero.a26
+          else
+            echo "AVISO: segredo HERO_ROM_B64 ausente; testes que usam o ROM serao pulados"
+          fi
+
+      - name: extrai tabelas do disassembly e confere contra a ROM
+        run: |
+          python3 -m py_compile tools/extract_hero.py tools/gen_sprites_header.py scripts/prep_art.py
+          python3 tools/extract_hero.py
+          python3 tools/gen_sprites_header.py
+
+      - name: compila e roda os testes do nucleo
+        run: |
+          set -o pipefail
+          gcc --version | head -1
+          gcc -std=c99 -Wall -Wextra -Werror -O2 -Icore -Iassets/bin \
+            -o hero_test core/hero.c core/render.c core/appglue.c core/hero_test.c
+          if [ -f ref/full/hero.a26 ]; then ./hero_test; else echo "sem ROM: pulando"; fi
+
+      - name: relata a falha numa issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "CI: nucleo nao passou (run ${{ github.run_number }})" \
+            --body "Veja os passos do run ${{ github.run_number }}: o job core falhou." || true
+
+  ipa:
+    name: IPA + capturas no simulador
+    needs: core
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
+          xcrun simctl list runtimes | head -5
+
+      - name: ROM do cartucho no bundle
+        env:
+          HERO_ROM_B64: ${{ secrets.HERO_ROM_B64 }}
+        run: |
+          if [ -n "$HERO_ROM_B64" ]; then
+            echo "$HERO_ROM_B64" | base64 -d > ROM/hero.a26
+            ls -la ROM/hero.a26
+          else
+            echo "AVISO: sem HERO_ROM_B64; o app so mostrara a tela de importacao"
+          fi
+
+      - name: xcodegen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          ls -la HeroRemaster.xcodeproj
+
+      - name: compila para device (sem assinatura)
+        run: |
+          set -o pipefail
+          xcodebuild -project HeroRemaster.xcodeproj -scheme HeroRemaster \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build.log | tail -40
+
+      - name: empacota o ipa
+        run: |
+          set -e
+          APP=build/Build/Products/Release-iphoneos/HeroRemaster.app
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry "../HERO-1.0.0-unsigned.ipa" Payload && cd ..
+          shasum -a 256 HERO-1.0.0-unsigned.ipa | tee HERO-1.0.0-unsigned.ipa.sha256
+          unzip -l HERO-1.0.0-unsigned.ipa | tail -5
+
+      - name: compila para o simulador
+        run: |
+          set -o pipefail
+          xcodebuild -project HeroRemaster.xcodeproj -scheme HeroRemaster \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath buildsim \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee buildsim.log | tail -20
+
+      - name: captura no simulador
+        run: |
+          set -e
+          DEV=$(xcrun simctl list devices available | grep -m1 -E "iPhone (16|17)" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "device=$DEV"
+          test -n "$DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" buildsim/Build/Products/Release-iphonesimulator/HeroRemaster.app
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          mkdir -p docs/sim
+          xcrun simctl launch "$DEV" br.sfsantos.heroremaster
+          sleep 4
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-1.png
+          sleep 5
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-2.png
+          sleep 5
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-3.png
+          ls -la docs/sim
+
+      - name: publica ipa e capturas
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" \
+            HERO-1.0.0-unsigned.ipa HERO-1.0.0-unsigned.ipa.sha256 \
+            docs/sim/shot-1.png docs/sim/shot-2.png docs/sim/shot-3.png \
+            --title "H.E.R.O. remaster iOS 1.0.0 (run ${{ github.run_number }})" \
+            --notes "IPA sem assinatura (Sideloadly/SideStore/ESign) e capturas do simulador iOS."

@@ -1,0 +1,13 @@
+build/
+out/
+buildsim/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+Info.plist
+.DS_Store
+__pycache__/
+*.pyc
+ref/full/
+ROM/*.a26
+assets/raw/
