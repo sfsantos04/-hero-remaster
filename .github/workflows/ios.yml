@@ -44,7 +44,7 @@ jobs:
           set -o pipefail
           gcc --version | head -1
           gcc -std=c99 -Wall -Wextra -Werror -O2 -Icore -Iassets/bin \
-            -o hero_test core/hero.c core/render.c core/appglue.c core/hero_test.c
+            -o hero_test core/hero.c core/render.c core/hero_test.c
           if [ -f ref/full/hero.a26 ]; then ./hero_test; else echo "sem ROM: pulando"; fi
 
       - name: relata a falha numa issue
@@ -148,3 +148,18 @@ jobs:
             docs/sim/shot-1.png docs/sim/shot-2.png docs/sim/shot-3.png \
             --title "H.E.R.O. remaster iOS 1.0.0 (run ${{ github.run_number }})" \
             --notes "IPA sem assinatura (Sideloadly/SideStore/ESign) e capturas do simulador iOS."
+      - name: relata a falha numa issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo '```'
+            tail -c 20000 build.log 2>/dev/null || echo "sem build.log"
+            echo '--- simulador ---'
+            tail -c 20000 buildsim.log 2>/dev/null || echo "sem buildsim.log"
+            echo '```'
+          } > corpo.md
+          gh issue create --repo "${{ github.repository }}" \
+            --title "CI: build/captura falhou (run ${{ github.run_number }})" \
+            --body-file corpo.md || true
