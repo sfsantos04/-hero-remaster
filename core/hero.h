@@ -55,6 +55,7 @@ typedef struct {
     uint8_t vsync, vblank, nusiz0, nusiz1, colup0, colup1, colupf, colubk, ctrlpf;
     uint8_t refp0, refp1, pf0, pf1, pf2, grp0, grp1, enam0, enam1, enabl;
     uint8_t hmp0, hmp1, hmm0, hmm1, hmbl;
+    uint8_t hm_active, hm_clock, ext_hblank, hm_moving[5];
     uint8_t vdelp0, vdelp1, vdelbl, resmp0, resmp1;
     uint8_t grp0_old, grp1_old, enabl_old;
 

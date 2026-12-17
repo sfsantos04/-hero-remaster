@@ -376,8 +376,17 @@ void renderer_frame(Renderer *r, const Hero *h, uint8_t *out) {
         if (mid >= HERO_W) mid = HERO_W - 1;
         uint8_t rows[64];
         if (hgt > 64) hgt = 64;
-        for (int i = 0; i < hgt; i++)
-            rows[i] = Q->player ? h->fb_g1[HERO_VIS_Y0 + Q->y0 + i][mid] : h->fb_g0[HERO_VIS_Y0 + Q->y0 + i][mid];
+        for (int i = 0; i < hgt; i++) {
+            int yy = HERO_VIS_Y0 + Q->y0 + i;
+            uint8_t v = 0;
+            uint8_t bitm = Q->player ? HM_P1 : HM_P0;
+            for (int k = 0; k < 8; k++) {
+                int xx = (Q->x0 + k) % 160;
+                if (xx < 0) xx += 160;
+                if (h->fb_mask[yy][xx] & bitm) v |= (uint8_t)(0x80 >> k);
+            }
+            rows[i] = v;
+        }
         /* tira linhas vazias das pontas */
         int a = 0, b = hgt - 1;
         while (a <= b && rows[a] == 0) a++;

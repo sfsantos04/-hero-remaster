@@ -120,8 +120,26 @@ static int ball_pixel(int pos, int width, int x) {
 /* um color clock: desenha o pixel corrente e avança hpos */
 static void tia_clock(Hero *h) {
     int hp = h->hpos;
-    if (hp >= 68) {
-        int x = hp - 68;
+    /* movimento do HMOVE (modelo do Stella moderno): ticks a cada 4 color clocks,
+       hblank = hpos < 68; para quando movement_clock == (HMP ^ 8) */
+    if (h->hm_active && (hp & 3) == 0) {
+        int mc = h->hm_clock > 15 ? 0 : h->hm_clock;
+        int hblank = (hp < 68);
+        int *pos[5] = { &h->posP0, &h->posP1, &h->posM0, &h->posM1, &h->posBL };
+        uint8_t hmp[5] = { h->hmp0, h->hmp1, h->hmm0, h->hmm1, h->hmbl };
+        int any = 0;
+        for (int i = 0; i < 5; i++) {
+            if (!h->hm_moving[i]) continue;
+            if (mc == (hmp[i] ^ 8)) { h->hm_moving[i] = 0; continue; }
+            if (hblank) { *pos[i] = (*pos[i] + 159) % 160; }
+            any = 1;
+        }
+        h->hm_active = (uint8_t)any;
+        h->hm_clock++;
+    }
+    int base = h->ext_hblank ? 76 : 68;
+    if (hp >= base) {
+        int x = hp - base;
         int y = h->line;
         if (y >= 0 && y < HERO_LINES) {
             uint8_t g0 = h->vdelp0 ? h->grp0_old : h->grp0;
@@ -194,6 +212,7 @@ static void tia_clock(Hero *h) {
     }
     if (++h->hpos >= 228) {
         h->hpos = 0;
+        h->ext_hblank = 0;
         h->line++;
         if (h->line >= HERO_LINES) h->line = 0;
     }
@@ -207,7 +226,21 @@ static int resp_x(const Hero *h) {
     return ((hp - 68) + 5) % 160;
 }
 
+#ifdef HERO_TIA_LOG
+typedef struct { int hp, line, reg, val, p0, p1; } TiaLog;
+TiaLog hero_tialog[4096]; int hero_tialog_n;
+#define TLOG(h, rr, vv) do { int _r=(rr), _v=(vv); if (hero_tialog_n < 4096) { hero_tialog[hero_tialog_n].hp=(h)->hpos; hero_tialog[hero_tialog_n].line=(h)->line; hero_tialog[hero_tialog_n].reg=_r; hero_tialog[hero_tialog_n].val=_v; hero_tialog[hero_tialog_n].p0=(h)->posP0; hero_tialog[hero_tialog_n].p1=(h)->posP1; hero_tialog_n++; } } while (0)
+#else
+#define TLOG(h, reg, v) do { } while (0)
+#endif
+
+#ifndef TIA_SHIFT
+#define TIA_SHIFT 0
+#endif
 static void tia_write(Hero *h, uint8_t a, uint8_t v) {
+    int hp_saved = h->hpos;
+    if (TIA_SHIFT) h->hpos = (h->hpos + TIA_SHIFT) % 228;
+    if (h->line >= 100 && h->line <= 140) TLOG(h, a & 0x3F, v);
     switch (a & 0x3F) {
         case 0x00: /* VSYNC */
             if ((v & 2) && !(h->vsync & 2)) {
@@ -258,13 +291,10 @@ static void tia_write(Hero *h, uint8_t a, uint8_t v) {
         case 0x28: h->resmp0 = (v & 1) ? 1 : 0; break;
         case 0x29: h->resmp1 = (v & 1) ? 1 : 0; break;
         case 0x2A: { /* HMOVE */
-            int cy = h->hpos / 3;
-            int m;
-            m = TIA_COMPLETE_MOTION[cy][h->hmp0]; h->posP0 += m; if (h->posP0 >= 160) h->posP0 -= 160; else if (h->posP0 < 0) h->posP0 += 160;
-            m = TIA_COMPLETE_MOTION[cy][h->hmp1]; h->posP1 += m; if (h->posP1 >= 160) h->posP1 -= 160; else if (h->posP1 < 0) h->posP1 += 160;
-            m = TIA_COMPLETE_MOTION[cy][h->hmm0]; h->posM0 += m; if (h->posM0 >= 160) h->posM0 -= 160; else if (h->posM0 < 0) h->posM0 += 160;
-            m = TIA_COMPLETE_MOTION[cy][h->hmm1]; h->posM1 += m; if (h->posM1 >= 160) h->posM1 -= 160; else if (h->posM1 < 0) h->posM1 += 160;
-            m = TIA_COMPLETE_MOTION[cy][h->hmbl]; h->posBL += m; if (h->posBL >= 160) h->posBL -= 160; else if (h->posBL < 0) h->posBL += 160;
+            h->hm_clock = 0;
+            h->hm_active = 1;
+            for (int i = 0; i < 5; i++) h->hm_moving[i] = 1;
+            if (h->hpos < 68) h->ext_hblank = 1;
             break;
         }
         case 0x2B: h->hmp0 = h->hmp1 = h->hmm0 = h->hmm1 = h->hmbl = 0; break;
@@ -272,6 +302,7 @@ static void tia_write(Hero *h, uint8_t a, uint8_t v) {
                    h->cxm0fb = h->cxm1fb = h->cxblpf = h->cxppmm = 0; break;
         default: break;
     }
+    h->hpos = hp_saved;
 }
 
 static uint8_t tia_read(Hero *h, uint8_t a) {
